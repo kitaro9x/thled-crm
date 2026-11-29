@@ -66,6 +66,24 @@ export async function doiChieuCong(hits: ProductHit[]): Promise<ProductHit[]> {
   });
 }
 
+/** Tổng số dòng giá (tính từng size) có ảnh của một dòng sản phẩm trong khoảng giá — để AI nói rõ "có N mẫu, đang hiện M". Lỗi → null. */
+export async function demTheoGia(line: string | null | undefined, min?: number | null, max?: number | null): Promise<number | null> {
+  const cfg = congConfig(); const dongs = line ? LINE_DONG[line] : null;
+  if (!cfg || !dongs || (min == null && max == null)) return null;
+  try {
+    const dem = await Promise.all(dongs.map(async (dong) => {
+      const u = new URL(cfg.url + "/api/cong/v1/san-pham");
+      u.searchParams.set("dong", dong); u.searchParams.set("co_anh", "1"); u.searchParams.set("limit", "1");
+      if (min != null) u.searchParams.set("gia_min", String(Math.round(min)));
+      if (max != null) u.searchParams.set("gia_max", String(Math.round(max)));
+      const res = await fetch(u, { headers: { Authorization: `Bearer ${cfg.key}` }, signal: AbortSignal.timeout(6000), cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      return Number((await res.json())?.tong) || 0;
+    }));
+    return dem.reduce((s, n) => s + n, 0);
+  } catch { return null; }
+}
+
 /** Lọc lại theo khoảng giá bằng giá TỪNG SIZE của cổng (landing chỉ lọc theo giá "từ" của size nhỏ nhất). */
 export function trongKhoangGia(hits: ProductHit[], min?: number | null, max?: number | null) {
   if (min == null && max == null) return hits;

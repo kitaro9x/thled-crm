@@ -7,7 +7,7 @@ export const maxDuration = 60;
 
 const Out = z.object({
   answer: z.string().describe("Câu trả lời cho NHÂN VIÊN, tiếng Việt, ngắn gọn, có thể xuống dòng / gạch đầu dòng '- '"),
-  products: z.array(z.object({ code: z.string(), note: z.string().describe("vì sao hợp, vd 'đúng 1m4, có đèn, 3,98tr'") })).describe("Mã sản phẩm phù hợp — chỉ mã có trong kết quả search_products, tối đa 6"),
+  products: z.array(z.object({ code: z.string(), note: z.string().describe("vì sao hợp, vd 'đúng 1m4, có đèn, 3,98tr'") })).describe("Mã sản phẩm phù hợp — chỉ mã có trong kết quả search_products, tối đa 12"),
   notes: z.array(z.string()).describe("Cảnh báo: mâu thuẫn, chưa xác minh, giá lệch, cần hỏi quản lý"),
   sources: z.array(z.string()).describe("path các trang THLED-Brain đã dựa vào"),
 });
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
       history.length ? `Đây là câu hỏi TIẾP THEO trong cuộc hỏi đáp ở trên — hiểu theo ngữ cảnh các câu trước (vd "loại đó", "mẫu thứ 2", "còn màu khác không"). Mã sản phẩm đã gợi ý trước đó: ${prevCodes.join(", ") || "không có"} (dùng lại được trong "products" mà không cần tra lại).` : "",
       lessons.similar ? `Tình huống tương tự shop đã xử lý (bài học đã duyệt):\n${lessons.similar}` : "",
       `Câu hỏi: ${question}`,
-      `Giá / mẫu / ảnh: tra bằng search_products (gọi song song nếu cần nhiều nhóm). Chính sách đã có trong kho tri thức nạp sẵn thì trả lời luôn; chưa có mới gọi search_brain. Gợi ý mẫu thì liệt kê mã trong "products" (server tự lấy giá + ảnh thật). answer ngắn gọn, tối đa ~8 dòng.`,
+      `Giá / mẫu / ảnh: tra bằng search_products (gọi song song nếu cần nhiều nhóm). Chính sách đã có trong kho tri thức nạp sẵn thì trả lời luôn; chưa có mới gọi search_brain. Gợi ý mẫu thì liệt kê mã trong "products" (server tự lấy giá + ảnh thật). answer ngắn gọn, tối đa ~8 dòng. Hỏi DANH SÁCH theo khoảng giá ("dưới 3 triệu", "từ 2 đến 4 triệu"): truyền line + min_price / max_price, đưa tối đa 12 mã rẻ nhất vào "products", và nói rõ trong answer tổng số dòng giá trong khoảng (tong_dong_gia_trong_khoang), đang hiện bao nhiêu, nhân viên gõ "xem tiếp" để xem các mẫu kế (ghi luôn giá cao nhất đang hiện để lượt sau tra tiếp từ đó).`,
     ].filter(Boolean).join("\n\n");
 
     const { out, model } = await runClaude({
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
       system: salesSystem(core, settings.shop_notes, lessons.rules), prompt, schema: Out, effort: "low", maxIterations: 3,
       tools: lookupTools(db, seen), history: history.map((h: { q: string; a: string }) => ({ q: h.q, a: h.a })),
     });
-    const products = out.products.map((p) => ({ hit: seen.product(p.code), note: p.note })).filter((x) => x.hit).slice(0, 6)
+    const products = out.products.map((p) => ({ hit: seen.product(p.code), note: p.note })).filter((x) => x.hit).slice(0, 12)
       .map(({ hit, note }) => ({ code: hit!.code, line: hit!.line_name, price: hit!.price_text, image_url: hit!.image_url, url: hit!.url, specs: hit!.specs, note }));
     return NextResponse.json({ ok: true, mode, model, answer: out.answer, products, notes: out.notes, sources: sourcesFrom(seen, out.sources) });
   } catch (e) {

@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { AI_MODELS, mergeAi, type AiFeature, type AiSettings } from "@/lib/ai-config";
-import { doiChieuCong, trongKhoangGia } from "@/lib/crm/cong";
+import { demTheoGia, doiChieuCong, trongKhoangGia } from "@/lib/crm/cong";
 
 /** Trợ lý AI (Claude) cho CRM — dùng chung cho /api/ai/{summarize,suggest,ask}. */
 
@@ -173,9 +173,19 @@ export function lookupTools(db: Db, seen: Seen) {
         co_den: z.boolean().optional().describe("CHỈ khi tìm quạt trần: true = quạt có đèn, false = quạt không đèn (đừng đưa chữ 'đèn' vào q)"),
       }),
       run: async (a) => {
-        const hits = await searchProducts(db, { ...a, limit: 8 });
+        // Hỏi theo khoảng giá = hỏi danh sách → lấy nhiều mẫu hơn (rẻ trước) và báo tổng số để AI nói rõ còn bao nhiêu chưa hiện
+        const theoGia = a.min_price != null || a.max_price != null;
+        const [hits, tong] = await Promise.all([searchProducts(db, { ...a, limit: theoGia ? 20 : 8 }), theoGia ? demTheoGia(a.line, a.min_price, a.max_price) : null]);
         seen.addProducts(hits);
-        return JSON.stringify(hits.length ? hits.map(productForAi) : { ket_qua: "không tìm thấy — thử từ khoá khác" });
+        if (!hits.length) return JSON.stringify({ ket_qua: "không tìm thấy — thử từ khoá khác" });
+        if (!theoGia) return JSON.stringify(hits.map(productForAi));
+        const caoNhat = Math.max(...hits.map((h) => h.price_from || 0));
+        return JSON.stringify({
+          tong_dong_gia_trong_khoang: tong ?? "không đếm được (thiếu tham số line hoặc cổng dữ liệu chưa sẵn sàng)",
+          dang_tra: hits.length,
+          xem_tiep: `Kết quả xếp giá tăng dần, mỗi lượt tối đa 20 mẫu. Nói rõ với nhân viên tổng số và số đang hiện. Muốn xem tiếp: gọi lại search_products với min_price = ${caoNhat + 1} (giữ nguyên max_price, line).`,
+          mau: hits.map(productForAi),
+        });
       },
     }),
     betaZodTool({
