@@ -1,10 +1,11 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Sparkles, Send, RotateCcw, Copy, Download, ExternalLink, X, ChevronLeft, ChevronRight, ChevronDown, AlertTriangle, Check } from "lucide-react";
+import { Sparkles, Send, RotateCcw, Copy, Download, ExternalLink, X, ChevronLeft, ChevronRight, ChevronDown, AlertTriangle, Check, Forward } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { imageName } from "@/lib/ai-config";
 import { SourceChips, type AiMode, type AiSourceRef } from "@/components/inbox/AiSuggest";
 import { SafeImg, useElapsed } from "@/components/inbox/SafeImg";
+import { ForwardDialog } from "@/components/inbox/ForwardDialog";
 
 interface Product { code: string; line: string | null; price: string | null; image_url: string | null; url: string | null; specs: Record<string, any> | null; note: string; price_date?: string | null; warnings?: string[] }
 interface AskRes { mode: AiMode; answer: string; products: Product[]; notes: string[]; sources: AiSourceRef[]; total?: number | null; more?: boolean }
@@ -19,10 +20,13 @@ const priceLines = (p: string | null) => (p ? p.split(" · ").map((x) => (/^\d[\
 const HISTORY_TURNS = 4;
 const STORE_KEY = "thled.assistant.v1";
 const KEEP_TURNS = 30;
+/** số ảnh tối đa chọn gửi 1 lượt (bằng giới hạn ảnh đính kèm của ô soạn tin) */
+const MAX_PICK = 10;
 
 /**
  * Trang "Trợ lý" toàn màn hình: cùng bộ não với khung trợ lý ở cột phải màn Hội thoại (/api/ai/ask) nhưng hiện lưới thẻ ảnh lớn
- * (tới 20 mẫu / lượt), xem ảnh phóng to, chép mã + giá, tải ảnh. Không gắn với hội thoại nào nên KHÔNG gửi gì cho khách.
+ * (tới 20 mẫu / lượt), xem ảnh phóng to, chép mã + giá, tải ảnh. Tích chọn tối đa 10 mẫu → "Gửi cho khách" → chọn hội thoại
+ * (dùng lại hộp "Chuyển tiếp tới…" của màn Hội thoại): nhân viên tự chọn khách và bấm Gửi, trang không tự gửi gì.
  * Lịch sử hỏi đáp chỉ lưu trong trình duyệt (localStorage) cho tới khi bấm "Hỏi mới".
  */
 export function AssistantClient() {
@@ -31,6 +35,8 @@ export function AssistantClient() {
   const [ready, setReady] = useState(false);
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [view, setView] = useState<{ list: Product[]; i: number } | null>(null);
+  const [picked, setPicked] = useState<Product[]>([]); const [withText, setWithText] = useState(true);
+  const [sending, setSending] = useState(false); const [sentMsg, setSentMsg] = useState("");
   const sec = useElapsed(busy);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -54,7 +60,11 @@ export function AssistantClient() {
     } catch (e: any) { put({ err: e?.message || "Mất kết nối" }); }
     finally { setBusy(false); }
   };
-  const reset = () => { setTurns([]); setDone({}); setQ(""); };
+  const reset = () => { setTurns([]); setDone({}); setQ(""); setPicked([]); setSentMsg(""); };
+  const isPicked = (p: Product) => picked.some((x) => x.code === p.code);
+  const togglePick = (p: Product) => { setSentMsg(""); setPicked((l) => (l.some((x) => x.code === p.code) ? l.filter((x) => x.code !== p.code) : l.length >= MAX_PICK ? l : [...l, p])); };
+  const pickText = () => picked.map((p) => `${p.code}${p.price ? `: ${priceLines(p.price).join(" · ")}` : ""}`).join("\n");
+  const pickWarn = picked.filter((p) => (p.warnings || []).length || !p.price).length;
   const flash = (k: string) => { setDone((d) => ({ ...d, [k]: true })); setTimeout(() => setDone((d) => ({ ...d, [k]: false })), 1500); };
   const copy = async (k: string, p: Product) => {
     const text = [`${p.code}${p.price ? ` — ${priceLines(p.price).join(" · ")}` : ""}`, specLine(p.specs)].filter(Boolean).join("\n");
@@ -107,9 +117,14 @@ export function AssistantClient() {
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
                   {t.res.products.map((p) => { const k = `${ti}:${p.code}`; const ngay = dmy(p.price_date); return <div key={k} className="card overflow-hidden flex flex-col">
+                    <div className="relative">
+                    {p.image_url && <label className={cn("absolute top-1.5 left-1.5 z-10 flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium cursor-pointer shadow", isPicked(p) ? "bg-blue-600 text-white" : "bg-slate-900/75 text-white")} title="Chọn để gửi cho khách">
+                      <input type="checkbox" className="accent-blue-600" checked={isPicked(p)} disabled={!isPicked(p) && picked.length >= MAX_PICK} onChange={() => togglePick(p)} /> {isPicked(p) ? "Đã chọn" : "Chọn"}
+                    </label>}
                     <button className="block w-full bg-slate-100" onClick={() => setView({ list: t.res!.products.filter((x) => x.image_url), i: Math.max(0, t.res!.products.filter((x) => x.image_url).findIndex((x) => x.code === p.code)) })} disabled={!p.image_url} title="Xem ảnh lớn">
                       <SafeImg src={p.image_url} alt={p.code} className="w-full aspect-[3/4] object-contain" />
                     </button>
+                    </div>
                     <div className="p-2.5 flex-1 flex flex-col gap-1 text-sm">
                       <div className="font-semibold break-words">{p.code}</div>
                       <div className={cn("font-semibold leading-snug", p.price ? "text-blue-700" : "text-amber-700")}>
@@ -137,6 +152,21 @@ export function AssistantClient() {
         </div>
       </div>
 
+      {(picked.length > 0 || sentMsg) && <div className="shrink-0 bg-blue-600 text-white px-3 md:px-6 py-2">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-2 text-sm">
+          {sentMsg && !picked.length ? <span className="flex items-center gap-1 font-medium"><Check size={15} /> {sentMsg}</span> : <>
+            <div className="flex -space-x-2">{picked.slice(0, 5).map((p) => <SafeImg key={p.code} src={p.image_url} alt={p.code} className="w-9 h-9 rounded border-2 border-white object-cover bg-slate-100" />)}</div>
+            <b>Đã chọn {picked.length}/{MAX_PICK} ảnh</b>
+            <label className="flex items-center gap-1 text-xs text-blue-50 cursor-pointer"><input type="checkbox" className="accent-white" checked={withText} onChange={(e) => setWithText(e.target.checked)} /> Kèm dòng mã + giá</label>
+            {pickWarn > 0 && <span className="text-xs text-amber-200 flex items-center gap-1"><AlertTriangle size={13} /> {pickWarn} mẫu có cảnh báo giá — xem lại trước khi gửi</span>}
+            <div className="ml-auto flex gap-2">
+              <button className="btn text-xs" onClick={() => setPicked([])}>Bỏ chọn</button>
+              <button className="btn font-semibold text-blue-700" onClick={() => setSending(true)}><Forward size={15} /> Gửi cho khách</button>
+            </div>
+          </>}
+        </div>
+      </div>}
+
       <div className="shrink-0 border-t border-slate-200 bg-white px-3 md:px-6 py-2.5">
         <div className="max-w-6xl mx-auto flex gap-2 items-end">
           <textarea className="input resize-none text-sm md:text-[15px]" rows={2} disabled={busy}
@@ -148,6 +178,8 @@ export function AssistantClient() {
       </div>
 
       {view && <Lightbox list={view.list} start={view.i} onClose={() => setView(null)} />}
+      {sending && <ForwardDialog excludeId="" items={[{ text: withText ? pickText() : "", attachments: picked.filter((p) => p.image_url).map((p) => ({ type: "image" as const, url: p.image_url as string, name: imageName(p.code, p.image_url as string) })) }]}
+        onClose={(sent) => { setSending(false); if (sent) { setSentMsg(`Đã gửi ${picked.length} ảnh${withText ? " kèm mã + giá" : ""} tới ${sent}.`); setPicked([]); } }} />}
     </div>
   );
 }
