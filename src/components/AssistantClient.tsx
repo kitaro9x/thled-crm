@@ -118,8 +118,8 @@ export function AssistantClient() {
                 <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
                   {t.res.products.map((p) => { const k = `${ti}:${p.code}`; const ngay = dmy(p.price_date); return <div key={k} className="card overflow-hidden flex flex-col">
                     <div className="relative">
-                    {p.image_url && <label className={cn("absolute top-1.5 left-1.5 z-10 flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium cursor-pointer shadow", isPicked(p) ? "bg-blue-600 text-white" : "bg-slate-900/75 text-white")} title="Chọn để gửi cho khách">
-                      <input type="checkbox" className="accent-blue-600" checked={isPicked(p)} disabled={!isPicked(p) && picked.length >= MAX_PICK} onChange={() => togglePick(p)} /> {isPicked(p) ? "Đã chọn" : "Chọn"}
+                    {p.image_url && <label className={cn("absolute top-2 left-2 z-10 flex items-center gap-2 rounded-lg px-3 py-2 min-h-[44px] text-sm font-semibold cursor-pointer shadow-md select-none", isPicked(p) ? "bg-blue-600 text-white" : "bg-slate-900/75 text-white")} title="Chọn để gửi cho khách">
+                      <input type="checkbox" className="accent-blue-600 w-5 h-5" checked={isPicked(p)} disabled={!isPicked(p) && picked.length >= MAX_PICK} onChange={() => togglePick(p)} /> {isPicked(p) ? "Đã chọn" : "Chọn"}
                     </label>}
                     <button className="block w-full bg-slate-100" onClick={() => setView({ list: t.res!.products.filter((x) => x.image_url), i: Math.max(0, t.res!.products.filter((x) => x.image_url).findIndex((x) => x.code === p.code)) })} disabled={!p.image_url} title="Xem ảnh lớn">
                       <SafeImg src={p.image_url} alt={p.code} className="w-full aspect-[3/4] object-contain" />
