@@ -27,6 +27,7 @@ const MAX_PICK = 10;
  * Trang "Trợ lý" toàn màn hình: cùng bộ não với khung trợ lý ở cột phải màn Hội thoại (/api/ai/ask) nhưng hiện lưới thẻ ảnh lớn
  * (tới 20 mẫu / lượt), xem ảnh phóng to, chép mã + giá, tải ảnh. Tích chọn tối đa 10 mẫu → "Gửi cho khách" → chọn hội thoại
  * (dùng lại hộp "Chuyển tiếp tới…" của màn Hội thoại): nhân viên tự chọn khách và bấm Gửi, trang không tự gửi gì.
+ * CHỈ gửi ảnh thẻ, không kèm chữ — mã và giá đã in sẵn trên thẻ (chủ shop chốt 29/11/2026).
  * Lịch sử hỏi đáp chỉ lưu trong trình duyệt (localStorage) cho tới khi bấm "Hỏi mới".
  */
 export function AssistantClient() {
@@ -35,7 +36,7 @@ export function AssistantClient() {
   const [ready, setReady] = useState(false);
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [view, setView] = useState<{ list: Product[]; i: number } | null>(null);
-  const [picked, setPicked] = useState<Product[]>([]); const [withText, setWithText] = useState(true);
+  const [picked, setPicked] = useState<Product[]>([]);
   const [sending, setSending] = useState(false); const [sentMsg, setSentMsg] = useState("");
   const sec = useElapsed(busy);
   const endRef = useRef<HTMLDivElement>(null);
@@ -63,7 +64,6 @@ export function AssistantClient() {
   const reset = () => { setTurns([]); setDone({}); setQ(""); setPicked([]); setSentMsg(""); };
   const isPicked = (p: Product) => picked.some((x) => x.code === p.code);
   const togglePick = (p: Product) => { setSentMsg(""); setPicked((l) => (l.some((x) => x.code === p.code) ? l.filter((x) => x.code !== p.code) : l.length >= MAX_PICK ? l : [...l, p])); };
-  const pickText = () => picked.map((p) => `${p.code}${p.price ? `: ${priceLines(p.price).join(" · ")}` : ""}`).join("\n");
   const pickWarn = picked.filter((p) => (p.warnings || []).length || !p.price).length;
   const flash = (k: string) => { setDone((d) => ({ ...d, [k]: true })); setTimeout(() => setDone((d) => ({ ...d, [k]: false })), 1500); };
   const copy = async (k: string, p: Product) => {
@@ -157,7 +157,6 @@ export function AssistantClient() {
           {sentMsg && !picked.length ? <span className="flex items-center gap-1 font-medium"><Check size={15} /> {sentMsg}</span> : <>
             <div className="flex -space-x-2">{picked.slice(0, 5).map((p) => <SafeImg key={p.code} src={p.image_url} alt={p.code} className="w-9 h-9 rounded border-2 border-white object-cover bg-slate-100" />)}</div>
             <b>Đã chọn {picked.length}/{MAX_PICK} ảnh</b>
-            <label className="flex items-center gap-1 text-xs text-blue-50 cursor-pointer"><input type="checkbox" className="accent-white" checked={withText} onChange={(e) => setWithText(e.target.checked)} /> Kèm dòng mã + giá</label>
             {pickWarn > 0 && <span className="text-xs text-amber-200 flex items-center gap-1"><AlertTriangle size={13} /> {pickWarn} mẫu có cảnh báo giá — xem lại trước khi gửi</span>}
             <div className="ml-auto flex gap-2">
               <button className="btn text-xs" onClick={() => setPicked([])}>Bỏ chọn</button>
@@ -178,8 +177,8 @@ export function AssistantClient() {
       </div>
 
       {view && <Lightbox list={view.list} start={view.i} onClose={() => setView(null)} />}
-      {sending && <ForwardDialog excludeId="" items={[{ text: withText ? pickText() : "", attachments: picked.filter((p) => p.image_url).map((p) => ({ type: "image" as const, url: p.image_url as string, name: imageName(p.code, p.image_url as string) })) }]}
-        onClose={(sent) => { setSending(false); if (sent) { setSentMsg(`Đã gửi ${picked.length} ảnh${withText ? " kèm mã + giá" : ""} tới ${sent}.`); setPicked([]); } }} />}
+      {sending && <ForwardDialog excludeId="" items={[{ text: "", attachments: picked.filter((p) => p.image_url).map((p) => ({ type: "image" as const, url: p.image_url as string, name: imageName(p.code, p.image_url as string) })) }]}
+        onClose={(sent) => { setSending(false); if (sent) { setSentMsg(`Đã gửi ${picked.length} ảnh tới ${sent}.`); setPicked([]); } }} />}
     </div>
   );
 }
