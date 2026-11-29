@@ -33,6 +33,7 @@ Copy `.env.example` → `.env.local` (local) và vào Vercel → Settings → En
 | `CRON_SECRET` | tự đặt; Vercel tự gửi header này cho cron |
 | `ANTHROPIC_API_KEY` | tuỳ chọn: Trợ lý AI (Claude) — xem mục 9 |
 | `BRAIN_SYNC_SECRET` | tuỳ chọn: chuỗi bí mật ≥16 ký tự để repo THLED-Brain đẩy tri thức sang (mục 9) |
+| `CONG_URL`, `CONG_KHOA_CRM` | tuỳ chọn: cổng dữ liệu chung THLED (giá + ảnh thẻ cho Trợ lý AI) — URL dạng `https://www.thled.vn`, khoá mức khách do chủ shop cấp (mục 9) |
 | `APP_URL` | (worker) URL app đã deploy, vd https://crm.thled.vn |
 
 ## 4. Deploy lên Vercel
@@ -115,6 +116,7 @@ Bật/tắt ở **Cài đặt → Trợ lý AI (Claude)** (chỉ admin; mặc đ
   - AI chỉ dùng trang cam kết dịch vụ + trang sản phẩm + bảo hành + bài học đã duyệt + tool `search_products`; **không** có bảng giá nội bộ / chính sách thầu. AI không được tự gõ giá: server ghép dòng “• mã: giá” từ catalog; câu trả lời có số tiền (kể cả viết bằng chữ: “hai triệu rưỡi”, “500k”) / % / ưu đãi / chuyện thanh toán, hoặc lời hứa không khớp tài liệu cam kết (“miễn phí …”, thời hạn “N năm / tháng / ngày”, “trọn đời”) → không gửi, chuyển cho người. Khách nhãn Thầu: không tự gửi giá niêm yết. Chốt chặn chỉ so chữ, không hiểu nghĩa — vẫn nên chạy thử trước.
   - Mặc cả, tồn kho, chốt đơn, khiếu nại… → gửi 1 câu giữ khách (1 lần / ca), tạo việc `follow_up` + báo đẩy. Có người trả lời (nhắn từ điện thoại, CRM, Meta AI) → AI đứng ngoài hội thoại đó 30 phút.
   - Zalo gửi qua `crm_outbox` trong 1 giao dịch (`crm_ai_away_commit_zalo`: kiểm không có tin mới / tin đi mới / outbox đang chờ); tin AI mang `raw.ai_away`, `sent_by = 'ai_away'`. Worker Zalo không phải sửa. Messenger gửi kèm `metadata: "ai_away"` để nhận ra tin dội. Tin AI kẹt trong hàng gửi Zalo quá 60 giây → huỷ + báo người (`crm_ai_away_expire`; phải dưới 2 phút vì worker chỉ khớp tin dội lại trong 2 phút).
+- **Cổng dữ liệu chung** (`src/lib/crm/cong.ts`, tuỳ chọn — cần `CONG_URL` + `CONG_KHOA_CRM`): `search_products` vẫn tìm mẫu bằng catalog landing, rồi lấy **giá từng size, ảnh thẻ, ngày hiệu lực giá, cảnh báo** từ API chỉ đọc `/api/cong/v1/san-pham?ma=…` của web THLED, để CRM báo cùng giá với các trợ lý khác. Cổng lỗi / chậm quá 6 giây / chưa cấu hình → giữ dữ liệu landing kèm cảnh báo "chưa đối chiếu". Lọc theo khoảng giá tính theo giá từng size. AI trực thay không tự gửi giá khi mẫu có cảnh báo giá quá hạn / giá liên hệ / thẻ có thể in giá cũ.
 - Migration: `supabase/migrations/20261115_ai_assistant.sql`, `20261115_ai_search_images.sql`, `20261115_ai_search_fans_light.sql`, `20261122_ai_lessons.sql`, `20261122_ai_away.sql`, `20261122_ai_away_fixes.sql`.
 
 ## 10. Chưa làm / roadmap

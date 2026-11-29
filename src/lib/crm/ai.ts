@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseServer } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { AI_MODELS, mergeAi, type AiFeature, type AiSettings } from "@/lib/ai-config";
+import { doiChieuCong, trongKhoangGia } from "@/lib/crm/cong";
 
 /** Trợ lý AI (Claude) cho CRM — dùng chung cho /api/ai/{summarize,suggest,ask}. */
 
@@ -108,7 +109,9 @@ export const wrapTranscript = (t: string) => `<hoi_thoai>\n${t.replace(/<\/?hoi_
 
 // ───────────────────────── Tra cứu (tool chỉ-đọc) ─────────────────────────
 
-export interface ProductHit { source: string; code: string; line: string | null; line_name: string | null; url: string | null; price_text: string | null; price_from: number | null; image_url: string | null; specs: Record<string, any> | null; categories: string[] | null }
+export interface ProductHit { source: string; code: string; line: string | null; line_name: string | null; url: string | null; price_text: string | null; price_from: number | null; image_url: string | null; specs: Record<string, any> | null; categories: string[] | null;
+  /** Điền sau khi đối chiếu cổng dữ liệu chung (src/lib/crm/cong.ts): ngày hiệu lực giá, cảnh báo, nguồn giá, giá từng size. */
+  gia_ngay?: string | null; canh_bao?: string[]; nguon_gia?: "cong" | "landing"; gia_sizes?: number[] }
 export interface BrainSource { path: string; title: string; status: string | null; updated: string | null }
 
 /** Ghi lại mọi thứ AI thực sự tra được trong 1 lượt — dùng để loại giá/ảnh/nguồn AI tự bịa. */
@@ -124,7 +127,8 @@ const specsText = (s: Record<string, any> | null) => s ? Object.entries(s).filte
 export async function searchProducts(db: Db, a: { q: string; line?: string | null; min_price?: number | null; max_price?: number | null; co_den?: boolean | null; limit?: number }): Promise<ProductHit[]> {
   const { data, error } = await db.rpc("crm_ai_search_products_v2", { q: a.q || "", p_line: a.line || null, p_min: a.min_price ?? null, p_max: a.max_price ?? null, p_limit: a.limit ?? 8, p_co_den: a.co_den ?? null });
   if (error) throw new Error("search_products: " + error.message);
-  return (data || []) as ProductHit[];
+  // Tìm bằng catalog landing như cũ, rồi lấy GIÁ + ẢNH + ngày hiệu lực + cảnh báo từ cổng dữ liệu chung (nếu đã cấu hình)
+  return trongKhoangGia(await doiChieuCong((data || []) as ProductHit[]), a.min_price, a.max_price);
 }
 
 const pgSafe = (w: string) => w.replace(/[,()%*\\]/g, "").trim();
@@ -152,7 +156,8 @@ export async function searchKnowledge(db: Db, q: string, limit = 5) {
   return (data || []).map((k: any) => ({ k, s: ws.filter((w) => norm(`${k.title} ${k.content} ${k.ai_description || ""}`).includes(w)).length })).sort((a, b) => b.s - a.s).slice(0, limit).map(({ k }) => ({ title: k.title, shortcut: k.shortcut, when_to_use: k.ai_description, content: (k.content as string).slice(0, 1500) }));
 }
 
-export const productForAi = (p: ProductHit) => ({ code: p.code, dong: p.line_name, gia: p.price_text || "chưa có giá — phải hỏi lại quản lý", gia_tu: p.price_from, thong_so: specsText(p.specs), co_anh: !!p.image_url, link: p.url });
+export const productForAi = (p: ProductHit) => ({ code: p.code, dong: p.line_name, gia: p.price_text || "chưa có giá — phải hỏi lại quản lý", gia_tu: p.price_from, thong_so: specsText(p.specs), co_anh: !!p.image_url, link: p.url,
+  ...(p.nguon_gia ? { gia_hieu_luc: p.gia_ngay ?? null, canh_bao: p.canh_bao?.length ? p.canh_bao : undefined } : {}) });
 
 /** Bộ tool chỉ-đọc cho Claude. Mọi kết quả được ghi vào `seen`. */
 export function lookupTools(db: Db, seen: Seen) {
@@ -213,7 +218,7 @@ export async function loadBrainCore(db: Db, pinned: string[], seen?: Seen) {
 export const SALES_RULES = `Bạn là trợ lý bán hàng của THLED — showroom đèn trang trí & quạt trần ở Đồng Nai. Bạn hỗ trợ NHÂN VIÊN (không nói chuyện trực tiếp với khách): mọi câu bạn soạn đều được nhân viên đọc, sửa rồi mới gửi.
 
 Luật bắt buộc:
-1. Giá, mã, thông số, ảnh sản phẩm: CHỈ lấy từ kết quả tool search_products / search_brain. Không có thì nói rõ là chưa tra được, tuyệt đối không đoán giá. Giá ghi đúng nguyên chuỗi (kể cả dạng khoảng theo kích thước). Mẫu "chưa có giá" → hẹn khách "em kiểm tra giá rồi báo anh/chị ngay".
+1. Giá, mã, thông số, ảnh sản phẩm: CHỈ lấy từ kết quả tool search_products / search_brain. Không có thì nói rõ là chưa tra được, tuyệt đối không đoán giá. Giá ghi đúng nguyên chuỗi (kể cả dạng khoảng theo kích thước). Mẫu "chưa có giá" → hẹn khách "em kiểm tra giá rồi báo anh/chị ngay". Trường "gia" là giá bán THLED — báo khách chỉ nói giá này. Mẫu có "canh_bao" (giá quá hạn, giá liên hệ, thẻ ảnh có thể in giá cũ, chưa đối chiếu cổng dữ liệu…) → ghi nguyên cảnh báo kèm "gia_hieu_luc" vào "notes" cho nhân viên và không khẳng định giá đó với khách.
 2. Bảo hành, lắp đặt, đổi trả, showroom, hotline: theo trang "cam-ket-dich-vu" (nguồn sự thật). Không tự thêm chữ "miễn phí", "định kỳ", số năm bảo hành nếu trang không ghi đúng dòng đó.
 3. Thông tin (giá, bảo hành, chính sách, địa chỉ) có nhãn [mâu thuẫn], [chưa xác minh], [cần anh bổ sung] hoặc nằm trong trang status mau-thuan → KHÔNG khẳng định với khách; ghi cảnh báo cho nhân viên trong "notes". (Sổ tay văn hoá dùng làm giọng văn/cách ứng xử dù đang là bản nháp.)
 4. Không bao giờ hứa còn hàng/tồn kho (KiotViet mới là nguồn sự thật) → "em kiểm tra kho rồi báo anh/chị".

@@ -6,6 +6,7 @@ import { awayActive, awaySessionStart, imageName, type AiSettings, type AwaySett
 import { awayLevel, cleanReply, composeReply, meaningfulText, moneyTalk, ungroundedClaim, type AwayLevel } from "@/lib/away";
 import { normalizePhone } from "@/lib/phone";
 import { cleanKey, getAiSettings, loadBrainCore, lookupTools, productForAi, runClaude, searchProducts, Seen, wrapTranscript } from "@/lib/crm/ai";
+import { canhBaoChanGui } from "@/lib/crm/cong";
 import { lessonContext } from "@/lib/crm/lessons-server";
 import { fbSendMessage } from "@/lib/crm/facebook";
 import { pushToMember } from "@/lib/crm/push";
@@ -332,6 +333,7 @@ async function handleOne(db: Db, settings: AiSettings, st: any, deadline: number
     : money ? `AI tự viết nội dung ${money} — không gửi`
     : claim ? `AI viết "${claim}" không có trong tài liệu cam kết — không gửi`
     : isThau && hits.length ? "khách nhà thầu hỏi giá — không tự gửi giá niêm yết" // chốt bằng code, không chỉ dặn trong prompt
+    : hits.map(canhBaoChanGui).find(Boolean) ? `giá có cảnh báo từ cổng dữ liệu (${hits.map(canhBaoChanGui).find(Boolean)}) — không tự gửi giá`
     : null;
   // bị chặn → chuyển cho người; giữ lại câu AI định gửi trong nhật ký để chủ shop xem AI sai ở đâu
   if (blocked) return handoff(out.need, `${out.reason} · ${blocked}${text ? ` · AI định gửi: “${text.slice(0, 300)}”` : ""}`, out.urgency === "high", ms);
