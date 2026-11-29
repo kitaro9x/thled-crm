@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { MessageSquare, Target, CheckSquare, Users, BookOpen, ShoppingCart, BarChart3, Settings } from "lucide-react";
+import { MessageSquare, Target, CheckSquare, Users, BookOpen, ShoppingCart, BarChart3, Settings, Sparkles } from "lucide-react";
 import { supabaseServer } from "@/lib/supabase/server";
 import { Presence } from "@/components/Presence";
 import { NavLink } from "@/components/NavLink";
@@ -9,6 +9,7 @@ import { PushToggle } from "@/components/PushToggle";
 
 const nav = [
   { href: "/inbox", label: "Hội thoại", icon: MessageSquare },
+  { href: "/assistant", label: "Trợ lý", icon: Sparkles },
   { href: "/leads", label: "Cơ hội", icon: Target },
   { href: "/activities", label: "Công việc", icon: CheckSquare },
   { href: "/cdp", label: "CDP", icon: Users },
@@ -53,7 +54,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
       {/* thanh điều hướng đáy cho điện thoại */}
       <nav className="md:hidden shrink-0 bg-slate-900 text-slate-300 flex justify-around border-t border-slate-800 pb-[env(safe-area-inset-bottom)]">
         {/* điện thoại chỉ dùng để chat/chốt: bỏ CDP, Tri thức, Cài đặt (chỉnh trên máy tính) */}
-        {nav.filter((n) => ["/inbox", "/leads", "/activities", "/orders"].includes(n.href)).map((n) => <NavLink key={n.href} href={n.href} label={n.label} icon={<n.icon size={18} />} compact />)}
+        {nav.filter((n) => ["/inbox", "/assistant", "/leads", "/activities", "/orders"].includes(n.href)).map((n) => <NavLink key={n.href} href={n.href} label={n.label} icon={<n.icon size={18} />} compact />)}
         <PushToggle compact />
         <ThemeToggle compact />
       </nav>
