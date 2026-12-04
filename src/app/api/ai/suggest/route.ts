@@ -28,6 +28,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const conversationId = String(body.conversation_id || "");
     const hint = typeof body.hint === "string" ? body.hint.slice(0, 300) : "";
+    // "Gợi ý theo nội dung của tôi": nhân viên đưa sẵn nội dung/giá (vd "LED cầu thang 21 bậc giá 7tr5") → AI soạn dựa trên đó
+    const brief = typeof body.brief === "string" ? body.brief.trim().slice(0, 1500) : "";
     const ctx = await loadConversation(db, conversationId, 40);
     const mode: CustomerMode = body.mode === "thau" || body.mode === "le" ? body.mode : ctx.mode;
     const seen = new Seen();
@@ -40,7 +42,7 @@ export async function POST(req: NextRequest) {
     // bài học đã duyệt: quy tắc ngắn vào system (cache), 3 tình huống giống nhất vào prompt — không tốn thêm lượt tra
     const [core, lessons] = await Promise.all([
       loadBrainCore(db, settings.brain_pinned, seen),
-      lessonContext(db, `${hint} ${ctx.lastMessages.slice(-8).join(" ")}`),
+      lessonContext(db, `${brief} ${hint} ${ctx.lastMessages.slice(-8).join(" ")}`),
     ]);
     const lastIsCustomer = ctx.lastDirection !== "out";
     const g2 = ctx.person?.gender ? String(ctx.person.gender).toLowerCase() : "";
@@ -52,6 +54,13 @@ export async function POST(req: NextRequest) {
       ctx.conv.ai_summary ? `Tóm tắt trước đó:\n${ctx.conv.ai_summary}` : "",
       pre.length ? `Sản phẩm được nhắc trong chat (đã tra sẵn):\n${JSON.stringify(pre.map(productForAi))}` : "",
       hint ? `Nhân viên muốn hướng trả lời: ${hint}` : "",
+      brief ? `<noi_dung_nhan_vien>\n${brief}\n</noi_dung_nhan_vien>
+NỘI DUNG NHÂN VIÊN ĐƯA SẴN (ưu tiên cao nhất — nhân viên/chủ shop đã kiểm tra, coi là chính xác):
+- Câu trả lời PHẢI dựa trên nội dung này: giữ đúng mọi con số (giá, số lượng, kích thước, số bậc, thời gian, khuyến mãi…). Được viết lại cho dễ đọc (vd "7tr5" → "7.500.000đ") nhưng không đổi giá trị.
+- Luật 1 (chỉ lấy giá từ tool) KHÔNG áp dụng cho giá/thông tin trong khối này: dùng thẳng, không viết "em kiểm tra giá rồi báo", không ghi cảnh báo "chưa tra được giá" cho các mục này.
+- Không tự thêm giá, chiết khấu, quà tặng, cam kết mà nội dung không có. Chỉ tra tool khi cần bổ sung thứ nội dung chưa nói (bảo hành, ảnh mẫu…); nếu không cần thì trả lời luôn, không tra.
+- Nếu giá tra được khác giá nhân viên đưa: tin gửi khách vẫn theo giá nhân viên, ghi chênh lệch vào "notes".
+- 3 phương án là 3 cách diễn đạt khác nhau CÙNG nội dung trên (vd Ngắn gọn / Tư vấn kỹ / Chốt đơn).` : "",
       lessons.similar ? `Tình huống tương tự shop đã xử lý (bài học đã duyệt — tham khảo cách làm, không chép nguyên văn nếu không hợp):\n${lessons.similar}` : "",
       wrapTranscript(ctx.lastMessages.join("\n")),
       `Nhiệm vụ: ${lastIsCustomer ? "soạn câu trả lời cho (các) tin nhắn mới nhất của khách" : "tin cuối là của shop — soạn tin chăm sóc / nhắc lại phù hợp, không lặp lại ý shop vừa gửi"}.
@@ -71,7 +80,7 @@ export async function POST(req: NextRequest) {
       style: s.style, text: s.text.trim(),
       images: s.attach_codes.map((c) => seen.product(c)).filter((p) => p?.image_url).slice(0, 4).map((p) => ({ url: p!.image_url!, code: p!.code, price: p!.price_text })),
     })).filter((s) => s.text);
-    return NextResponse.json({ ok: true, mode, model, need: out.need, missing: out.missing, notes: out.notes, suggestions, sources: sourcesFrom(seen, out.sources), lessons_used: lessons.used.length });
+    return NextResponse.json({ ok: true, mode, model, brief: brief || undefined, need: out.need, missing: out.missing, notes: out.notes, suggestions, sources: sourcesFrom(seen, out.sources), lessons_used: lessons.used.length });
   } catch (e) {
     return aiErrorResponse(e);
   }
