@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as z from "zod/v4";
-import { aiGuard, aiErrorResponse, loadBrainCore, loadConversation, lookupTools, productForAi, runClaude, salesSystem, searchProducts, Seen, sourcesFrom, wrapTranscript, type CustomerMode } from "@/lib/crm/ai";
+import { aiGuard, aiErrorResponse, fetchCustomerImages, imagesNote, loadBrainCore, loadConversation, lookupTools, productForAi, runClaude, salesSystem, searchProducts, Seen, sourcesFrom, wrapTranscript, type CustomerMode } from "@/lib/crm/ai";
 import { lessonContext } from "@/lib/crm/lessons-server";
 
 export const maxDuration = 60;
@@ -40,9 +40,10 @@ export async function POST(req: NextRequest) {
     seen.addProducts(pre);
 
     // bài học đã duyệt: quy tắc ngắn vào system (cache), 3 tình huống giống nhất vào prompt — không tốn thêm lượt tra
-    const [core, lessons] = await Promise.all([
+    const [core, lessons, images] = await Promise.all([
       loadBrainCore(db, settings.brain_pinned, seen),
       lessonContext(db, `${brief} ${hint} ${ctx.lastMessages.slice(-8).join(" ")}`),
+      fetchCustomerImages(ctx.recentImages),
     ]);
     const lastIsCustomer = ctx.lastDirection !== "out";
     const g2 = ctx.person?.gender ? String(ctx.person.gender).toLowerCase() : "";
@@ -63,6 +64,7 @@ NỘI DUNG NHÂN VIÊN ĐƯA SẴN (ưu tiên cao nhất — nhân viên/chủ s
 - 3 phương án là 3 cách diễn đạt khác nhau CÙNG nội dung trên (vd Ngắn gọn / Tư vấn kỹ / Chốt đơn).` : "",
       lessons.similar ? `Tình huống tương tự shop đã xử lý (bài học đã duyệt — tham khảo cách làm, không chép nguyên văn nếu không hợp):\n${lessons.similar}` : "",
       wrapTranscript(ctx.lastMessages.join("\n")),
+      imagesNote(images),
       `Nhiệm vụ: ${lastIsCustomer ? "soạn câu trả lời cho (các) tin nhắn mới nhất của khách" : "tin cuối là của shop — soạn tin chăm sóc / nhắc lại phù hợp, không lặp lại ý shop vừa gửi"}.
 - Tra cứu bằng tool khi cần giá / mẫu / chính sách (không đoán).
 - Đưa 3 phương án khác nhau (vd Ngắn gọn / Tư vấn kỹ / Chốt đơn — hoặc theo hướng nhân viên muốn); mỗi phương án là nguyên văn tin gửi khách, 1–5 câu.
@@ -73,14 +75,14 @@ NỘI DUNG NHÂN VIÊN ĐƯA SẴN (ưu tiên cao nhất — nhân viên/chủ s
     const { out, model } = await runClaude({
       db, settings, feature: "suggest", memberId: user.id, conversationId,
       system: salesSystem(core, settings.shop_notes, lessons.rules), prompt, schema: Out, effort: "low", maxIterations: 3,
-      tools: lookupTools(db, seen),
+      tools: lookupTools(db, seen), images,
     });
 
     const suggestions = out.suggestions.slice(0, 3).map((s) => ({
       style: s.style, text: s.text.trim(),
       images: s.attach_codes.map((c) => seen.product(c)).filter((p) => p?.image_url).slice(0, 4).map((p) => ({ url: p!.image_url!, code: p!.code, price: p!.price_text })),
     })).filter((s) => s.text);
-    return NextResponse.json({ ok: true, mode, model, brief: brief || undefined, need: out.need, missing: out.missing, notes: out.notes, suggestions, sources: sourcesFrom(seen, out.sources), lessons_used: lessons.used.length });
+    return NextResponse.json({ ok: true, mode, model, brief: brief || undefined, need: out.need, missing: out.missing, notes: out.notes, suggestions, sources: sourcesFrom(seen, out.sources), lessons_used: lessons.used.length, images_seen: images.length });
   } catch (e) {
     return aiErrorResponse(e);
   }
