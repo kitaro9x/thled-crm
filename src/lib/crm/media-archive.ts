@@ -23,7 +23,7 @@ const PREFIX = "luu-anh";
 const SOURCE_HOST_OK = /(^|\.)(zdn\.vn|zadn\.vn|fbcdn\.net|fbsbx\.com)$/i;
 const MAX_BYTES = 20 * 1024 * 1024; // bucket crm-media giới hạn 25 MB / tệp
 const MAX_TRIES = 3;
-const FETCH_TIMEOUT_MS = 15_000;
+const FETCH_TIMEOUT_MS = 10_000;
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/heic": "heic", "image/heif": "heif", "image/bmp": "bmp" };
 
 type Att = { type?: string; url?: string; orig_url?: string; stored_at?: string; archive_tries?: number; archive_error?: string; [k: string]: unknown };
@@ -52,7 +52,8 @@ async function download(url: string): Promise<{ buf: Buffer; contentType: string
 }
 
 /** Lưu bản sao các ảnh của MỘT tin nhắn. Không bao giờ ném lỗi; trả về số ảnh lưu được. */
-export async function archiveMessageMedia(db: SupabaseClient, messageId: string, row?: MsgRow): Promise<number> {
+/** `deadline` (ms, Date.now()): quá giờ thì dừng, ảnh còn lại để lượt sau (tin chưa đánh dấu xong). */
+export async function archiveMessageMedia(db: SupabaseClient, messageId: string, row?: MsgRow, deadline?: number): Promise<number> {
   try {
     const m = row ?? ((await db.from("crm_messages").select("id,conversation_id,sent_at,attachments,raw").eq("id", messageId).maybeSingle()).data as MsgRow | null);
     if (!m || (m.raw as any)?.media_archive === "done") return 0;
@@ -63,6 +64,7 @@ export async function archiveMessageMedia(db: SupabaseClient, messageId: string,
     for (let i = 0; i < atts.length; i++) {
       const a = atts[i];
       if (!needsArchive(a)) continue;
+      if (deadline && Date.now() > deadline) break;
       touched = true;
       try {
         const { buf, contentType } = await download(a.url!);
@@ -126,7 +128,7 @@ export async function archivePendingMedia(db: SupabaseClient, o: { days?: number
     if (!hasPending(m.attachments)) { skip.push(m); continue; }
     if (saved >= maxImages || Date.now() - t0 > budgetMs) break;
     checked++;
-    saved += await archiveMessageMedia(db, m.id, m);
+    saved += await archiveMessageMedia(db, m.id, m, t0 + budgetMs);
   }
   // đánh dấu xong cho tin không còn ảnh cần lưu (song song, ít dòng)
   await Promise.all(skip.slice(0, 50).map((m) => db.from("crm_messages").update({ raw: { ...(m.raw || {}), media_archive: "done" } }).eq("id", m.id)));
