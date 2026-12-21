@@ -5,6 +5,7 @@ import type { Attachment, ChannelType, LeadSource } from "@/lib/types";
 import { runAutomation } from "./automation";
 import { pushNewMessage } from "@/lib/crm/push";
 import { pickAssignee } from "./distribution";
+import { scheduleMediaArchive } from "./media-archive";
 
 export interface InboundMessage {
   channelType: ChannelType;
@@ -66,6 +67,8 @@ export async function ingestMessage(db: SupabaseClient, m: InboundMessage) {
   }).select("id").single();
   if (error && !/duplicate/i.test(error.message)) throw error;
   if (!msg) return { conversationId: conv.id, duplicate: true };
+  // ảnh Zalo/FB: tải về và lưu bản sao vào Supabase Storage (chạy sau khi trả lời, link CDN sẽ hết hạn) — src/lib/crm/media-archive.ts
+  scheduleMediaArchive(db, msg.id, m.attachments);
   // có người (không phải AI trực thay) vừa gửi tin đi — anh nhắn từ điện thoại, Business Suite… → huỷ lượt AI đang chờ trả lời
   if (direction === "out" && !(m.raw as any)?.ai_away) await cancelAwayReply(db, conv.id);
 
