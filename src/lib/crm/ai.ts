@@ -80,6 +80,9 @@ const MAX_AI_IMAGES = 3;
 const MAX_IMAGE_AGE_MS = 7 * 24 * 3600 * 1000;
 /** Chỉ tải ảnh từ CDN của Zalo / Facebook (link nằm trong tin nhắn webhook) — không tải link bất kỳ. */
 const IMAGE_HOST_OK = /(^|\.)(zdn\.vn|zadn\.vn|fbcdn\.net|fbsbx\.com)$/i;
+/** …hoặc bản sao CRM đã lưu vào Supabase Storage của chính dự án (src/lib/crm/media-archive.ts, nhánh claude/crm-luu-anh-storage). */
+const OWN_STORAGE_HOST = (() => { try { return new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || "").hostname.toLowerCase(); } catch { return ""; } })();
+const imageHostOk = (h: string) => IMAGE_HOST_OK.test(h) || (!!OWN_STORAGE_HOST && h.toLowerCase() === OWN_STORAGE_HOST);
 
 /** Gom mọi hội thoại của cùng khách (FB + Zalo) để AI đủ ngữ cảnh. Tin mới nhất ở cuối. */
 export async function loadConversation(db: Db, conversationId: string, limit: number): Promise<ConvContext> {
@@ -101,7 +104,7 @@ export async function loadConversation(db: Db, conversationId: string, limit: nu
     if (m.direction !== "in" || !Array.isArray(m.attachments) || now - new Date(m.sent_at).getTime() > MAX_IMAGE_AGE_MS) continue;
     const img = m.attachments.find((a: any) => a?.type === "image" && typeof a.url === "string" && a.url.startsWith("https://"));
     if (!img) continue;
-    try { if (!IMAGE_HOST_OK.test(new URL(img.url).hostname)) continue; } catch { continue; }
+    try { if (!imageHostOk(new URL(img.url).hostname)) continue; } catch { continue; }
     picked.set(m, img.url);
   }
   const recentImages: ConvContext["recentImages"] = [];
@@ -136,10 +139,10 @@ export async function fetchCustomerImages(list: ConvContext["recentImages"]): Pr
   const one = async (it: ConvContext["recentImages"][number]): Promise<AiImage | null> => {
     try {
       const u = new URL(it.url);
-      if (u.protocol !== "https:" || !IMAGE_HOST_OK.test(u.hostname)) return null;
+      if (u.protocol !== "https:" || !imageHostOk(u.hostname)) return null;
       const res = await fetch(u, { signal: AbortSignal.timeout(5000), cache: "no-store" });
       if (!res.ok) return null;
-      try { if (!IMAGE_HOST_OK.test(new URL(res.url || u.href).hostname)) return null; } catch { return null; }
+      try { if (!imageHostOk(new URL(res.url || u.href).hostname)) return null; } catch { return null; }
       const ct = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase().replace("image/jpg", "image/jpeg");
       const mt = (ok as readonly string[]).includes(ct) ? (ct as AiImage["media_type"]) : null;
       if (!mt) return null;
