@@ -32,7 +32,11 @@ export interface Message {
   external_msg_id?: string | null; sender_member_id?: string | null; status: string; sent_at: string; created_at: string;
   reactions?: Record<string, { icon: string; name?: string | null; self?: boolean; at?: string }> | null;
 }
-export interface Attachment { type: "image" | "file" | "video" | "audio" | "sticker"; url: string; name?: string; }
+export interface Attachment {
+  type: "image" | "file" | "video" | "audio" | "sticker"; url: string; name?: string;
+  /** ảnh Zalo/FB đã lưu bản sao vào Storage (src/lib/crm/media-archive.ts): url = bản lưu, orig_url = link CDN gốc */
+  orig_url?: string; stored_at?: string; archive_tries?: number; archive_error?: string;
+}
 export interface Pipeline { id: string; name: string; sort_order: number; is_default: boolean; }
 export interface Stage { id: string; pipeline_id: string; name: string; color: string; sort_order: number; kind: "open" | "won" | "lost"; rotten_days?: number | null; }
 export interface Lead {
