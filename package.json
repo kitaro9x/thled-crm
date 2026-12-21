@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "worker:zalo": "node worker/zalo.mjs",
-    "worker:jobs": "node worker/jobs.mjs"
+    "worker:jobs": "node worker/jobs.mjs",
+    "worker:raw-sync": "node worker/raw-sync.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

@@ -86,3 +86,37 @@ Worker tự chạy lại khi VPS reboot (pm2 startup đã bật). Session Zalo l
 - Không cần migration (bảng `crm_activities` đã có `attachments`, `conversation_id`). Loại việc dùng enum sẵn có: `follow_up` (Bám đuổi, mặc định), `call`, `meeting` (Hẹn gặp / lắp đặt), `email`.
 
 **Thư viện → Kho lưu trữ ở cột phải** (giống Zalo): bấm *Thư viện* trên header → cột phải chuyển sang ảnh / video / file / link (lọc theo người gửi), chat vẫn hiện bên cạnh. Nút 💬 trên ảnh/file/link hoặc trong trình xem ảnh → nhảy tới tin gốc (tự tải thêm tin cũ nếu cần). Đổi hội thoại → cột phải về hồ sơ khách.
+
+## 10. Gom ảnh/video nhóm công việc vào RAW Drive — thêm 21/12/2026
+
+Script `worker/raw-sync.mjs` chạy trên VPS cạnh worker Zalo: cứ 15 phút đọc `crm_messages` của nhóm *Trung Hiếu THLED Biên Hòa -Công việc-Ăn chơi*, tải ảnh/video từ CDN Zalo (CRM chỉ lưu link, link video có thể hết hạn) rồi đẩy lên Google Drive bằng **rclone** vào `THLED-media/1-raw/_zalo-cong-viec/`:
+
+```
+_zalo-cong-viec/2026-12/2026-12-17_1610_Ha-Nguyen/1610-05_Ha-Nguyen_anh01.jpg
+                                                 1613-40_Ha-Nguyen_video01.mp4
+```
+Mỗi thư mục là 1 "đợt" (cùng người gửi, cách nhau < 45 phút). Tên công trình không có trong tin → đổi tên thư mục đợt khi xem (vd `..._Ha-Nguyen_nha-anh-Phu`). Lần chạy đầu tải bù 30 ngày (`RAW_SYNC_FIRST_DAYS`).
+
+**Cài (1 lần, trên VPS):**
+```bash
+cd /opt/thled-crm && git pull && npm i
+apt-get install -y rclone          # hoặc: curl https://rclone.org/install.sh | bash
+rclone config                       # n → tên: gdrive → storage: drive → bỏ trống client_id/secret → scope: 1 (drive)
+                                    # → root_folder_id: để trống → "Use web browser to automatically authenticate?": n
+                                    # → làm theo hướng dẫn: chạy `rclone authorize "drive"` trên máy Windows (đã cài rclone),
+                                    #   đăng nhập Google thled.vn@gmail.com, dán mã trả về vào VPS
+node worker/raw-sync.mjs --dry-run  # chỉ liệt kê, không tải: kiểm tra đọc được Supabase
+node worker/raw-sync.mjs --once     # chạy thật 1 lượt, xem file trên Drive
+pm2 start worker/raw-sync.mjs --name raw-sync --time && pm2 save
+```
+
+**Tuỳ chỉnh trong `.env.local`** (đều có mặc định): `RAW_SYNC_CONVERSATION_IDS` (id hội thoại, nhiều nhóm cách nhau dấu phẩy), `RAW_DRIVE_FOLDER_ID` (mặc định id thư mục 1-raw), `RAW_SYNC_SUBDIR`, `RAW_SYNC_INTERVAL_MIN`, `RAW_SYNC_GAP_MIN`, `RAW_SYNC_SKIP_SENDERS` (tên người gửi bỏ qua), `RAW_SYNC_SKIP_TAG` (mặc định `#rieng,#riêng`).
+
+**Ảnh riêng tư ("ăn chơi"):** không tự nhận ra được. Gõ `#riêng` trong chú thích ảnh hoặc nhắn `#riêng` trong vòng 3 phút trước/sau khi gửi → ảnh/video của người đó quanh lúc ấy bị bỏ qua. Ảnh lọt vào thì xoá trên Drive.
+
+**Lưu ý:**
+- Mã rclone cho VPS quyền đọc/ghi **toàn bộ** Drive thled.vn@gmail.com (giới hạn thư mục chỉ là cấu hình). Giữ VPS an toàn; muốn thu hồi: myaccount.google.com → Bảo mật → Ứng dụng bên thứ ba → rclone.
+- Trạng thái lưu ở `/opt/thled-crm/.raw-sync-state.json` (tin nào đã tải). Xoá file này = tải lại từ đầu (sẽ trùng file trên Drive).
+- Link lỗi thử lại 6 lượt (~1,5 giờ) rồi bỏ, log ghi "BỎ". Xem log: `pm2 logs raw-sync`.
+- Drive miễn phí 15 GB; video công trình nhiều sẽ đầy nhanh — dọn định kỳ hoặc mua thêm dung lượng.
+- Supabase gói Free có thể tạm dừng (21/12/2026 đã bị) → script chỉ báo lỗi đọc, tự chạy lại khi DB lên; tin trong lúc DB dừng thì CRM cũng không ghi được.
