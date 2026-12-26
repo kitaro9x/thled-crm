@@ -27,9 +27,9 @@ Chủ shop ghi việc hoặc gửi ảnh phiếu ngay trong CRM, Claude Duet nh�
 ## Cài đặt (mỗi bước đều đụng CRM thật, chờ chủ shop đồng ý)
 
 1. Chạy `supabase/migrations/20261226_duet_giao_viec.sql`. Chỉ thêm bảng và hàm mới.
-2. Ghi chủ, thay `<tên>` bằng đúng tên trong Nhân sự. Phải ra đúng 1 dòng:
+2. Ghi chủ, thay `<tên>` bằng đúng tên trong Nhân sự. Phải ra đúng 1 dòng (tên có thể dính dấu cách nên có `btrim`):
    ```sql
-   insert into crm_duet_owner (user_id) select id from crm_members where name = '<tên>' and is_active returning user_id;
+   insert into crm_duet_owner (user_id) select id from crm_members where btrim(name) = '<tên>' and is_active returning user_id;
    ```
 3. Merge nhánh → Vercel tự deploy.
 4. Tạo lịch chạy mỗi giờ với câu lệnh giữ trong Claude Duet (không để ở repo công khai), rồi ở claude.ai/code/routines mở lịch đó → Edit → dòng Trigger → **+** → **API** → Generate token.
