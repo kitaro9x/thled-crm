@@ -4,6 +4,7 @@ import { fbSendMessage } from "@/lib/crm/facebook";
 import { renderTemplate, runAutomation } from "@/lib/crm/automation";
 import { syncDueFeeds } from "@/lib/crm/gcal-sync";
 import { processAway } from "@/lib/crm/away-server";
+import { pushToMember } from "@/lib/crm/push";
 import { archivePendingMedia } from "@/lib/crm/media-archive";
 
 export const runtime = "nodejs";
@@ -17,7 +18,8 @@ export const maxDuration = 60;
  * 4. Đánh dấu online/offline nhân sự
  * 5. Đồng bộ Google Calendar → Công việc (mỗi lịch 5 phút/lần)
  * 6. Lưu bản sao ảnh Zalo/FB còn sót vào Supabase Storage (src/lib/crm/media-archive.ts), tối đa ~10 giây
- * 7. AI trực thay khi chủ shop nghỉ: mỗi lượt xử lý 1 hội thoại đang chờ (src/lib/crm/away-server.ts)
+ * 7. Báo đẩy cho chủ shop khi Claude Duet trả lời (chỉ báo "có tin mới", máy chủ không đọc được nội dung)
+ * 8. AI trực thay khi chủ shop nghỉ: mỗi lượt xử lý 1 hội thoại đang chờ (src/lib/crm/away-server.ts)
  */
 export async function GET(req: NextRequest) {
   if (req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) return new NextResponse("forbidden", { status: 403 });
@@ -86,7 +88,10 @@ export async function GET(req: NextRequest) {
   // 6. Ảnh Zalo/FB chưa lưu bản sao (lần nhận tin bị lỗi / sót) — giới hạn thời gian để phần còn lại cho AI trực thay
   try { if (Date.now() - t0 < 30_000) report.media_saved = (await archivePendingMedia(db, { days: 3, maxImages: 15, budgetMs: 10_000 })).saved; } catch (e) { console.error("media archive", e); }
 
-  // 7. AI trực thay — chạy sau cùng, dùng phần thời gian còn lại của lượt cron (maxDuration 60s)
+  // 7. Claude Duet trả lời → báo đẩy cho đúng chủ shop. Chưa chạy migration Duet thì hàm không tồn tại, bỏ qua.
+  try { const { data } = await db.rpc("crm_duet_notify_take"); for (const d of data || []) await pushToMember(db, d.owner_id, { title: "Claude Duet", body: d.n > 1 ? `${d.n} tin mới` : "Đã trả lời anh", url: "/inbox?c=duet", tag: "duet" }); } catch (e) { console.error("duet push", e); }
+
+  // 8. AI trực thay — chạy sau cùng, dùng phần thời gian còn lại của lượt cron (maxDuration 60s)
   try { report.away = (await processAway(db, 55_000 - (Date.now() - t0))).handled; } catch (e) { console.error("away", e); }
 
   return NextResponse.json({ ok: true, ...report });
