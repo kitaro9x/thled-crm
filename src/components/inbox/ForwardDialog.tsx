@@ -7,10 +7,12 @@ import { Avatar } from "@/components/Avatar";
 import { GroupAvatar } from "@/components/GroupAvatar";
 import { convName } from "@/lib/utils";
 import { ChannelIcon } from "@/components/ChannelIcon";
+import { DUET_NAME, duetChanged, wakeDuet } from "@/lib/duet";
+import { DuetAvatar } from "./DuetAvatar";
 
 /** Chuyển tiếp 1 tin (chữ + đính kèm) sang hội thoại khác */
-type Item = { text?: string | null; attachments?: Attachment[] };
-export function ForwardDialog({ text, attachments, items, excludeId, onClose }: { text?: string | null; attachments?: Attachment[]; items?: Item[]; excludeId: string; onClose: (sent?: string) => void }) {
+type Item = { text?: string | null; attachments?: Attachment[]; /** tin của khách hay shop, chỉ dùng khi chuyển cho Claude Duet */ dir?: "in" | "out" };
+export function ForwardDialog({ text, attachments, items, excludeId, from, hideDuet, onClose }: { text?: string | null; attachments?: Attachment[]; items?: Item[]; excludeId: string; from?: string; hideDuet?: boolean; onClose: (sent?: string) => void }) {
   const list0: Item[] = items?.length ? items : [{ text, attachments }];
   const nImg = list0.reduce((n, it) => n + (it.attachments?.length || 0), 0);
   const [q, setQ] = useState(""); const [list, setList] = useState<Conversation[]>([]); const [busy, setBusy] = useState<string | null>(null); const [err, setErr] = useState("");
@@ -30,6 +32,18 @@ export function ForwardDialog({ text, attachments, items, excludeId, onClose }: 
     document.addEventListener("keydown", k); document.addEventListener("mousedown", c);
     return () => { document.removeEventListener("keydown", k); document.removeEventListener("mousedown", c); };
   }, [onClose]);
+  // Claude Duet: chỉ chủ shop thấy dòng này. Tin + bản sao ảnh lưu vào khung chat riêng, không gửi cho khách nào.
+  const [duet, setDuet] = useState(false); const [duetOpen, setDuetOpen] = useState(false); const [duetNote, setDuetNote] = useState("");
+  useEffect(() => { if (!hideDuet) supabaseBrowser().rpc("crm_is_duet_owner").then(({ data }) => setDuet(data === true)); }, [hideDuet]);
+  const showDuet = duet && (!q.trim() || DUET_NAME.toLowerCase().includes(q.trim().toLowerCase()));
+  const sendDuet = async () => {
+    setBusy("duet"); setErr("");
+    const r = await fetch("/api/duet/forward", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ from, note: duetNote, items: list0 }) }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {}; setBusy(null);
+    if (!r?.ok) { setErr(j.error || "Chưa chuyển được, anh thử lại"); return; }
+    wakeDuet().then(duetChanged); duetChanged();
+    onClose(DUET_NAME + (j.skipped?.length ? ` (không lưu được ${j.skipped.length} tệp, tên tệp ghi trong tin)` : ""));
+  };
   const send = async (c: Conversation) => {
     setBusy(c.id); setErr("");
     // gom: toàn bộ ảnh/tệp gửi chung 1 lượt, các đoạn chữ gửi từng tin
@@ -48,12 +62,21 @@ export function ForwardDialog({ text, attachments, items, excludeId, onClose }: 
       <div className="p-2 relative"><Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" /><input autoFocus className="input" style={{ paddingLeft: 30 }} placeholder="Tìm tên khách, SĐT…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       {err && <div className="px-3 text-xs text-red-600">{err}</div>}
       <div className="flex-1 overflow-y-auto">
+        {showDuet && <div className="border-b border-slate-200">
+          <button disabled={!!busy} onClick={() => setDuetOpen((v) => !v)} aria-expanded={duetOpen} className="w-full text-left flex items-center gap-2 px-3 py-2 hover:bg-slate-50">
+            <DuetAvatar size={32} /><div className="flex-1 min-w-0"><div className="font-medium">{DUET_NAME}</div><div className="text-xs text-slate-500">Giao việc kèm tin này, chỉ anh thấy</div></div><span className="text-xs text-blue-600">Chọn</span>
+          </button>
+          {duetOpen && <div className="px-3 pb-3 space-y-2">
+            <textarea autoFocus className="input resize-none" rows={2} aria-label="Dặn thêm cho Duet" placeholder="Dặn thêm, ví dụ: nhập phiếu này, chưa trả tiền (không bắt buộc)" value={duetNote} onChange={(e) => setDuetNote(e.target.value)} />
+            <button className="btn btn-primary w-full justify-center" disabled={!!busy} onClick={sendDuet}>{busy === "duet" ? "Đang chuyển…" : "Chuyển cho Duet"}</button>
+          </div>}
+        </div>}
         {list.map((c) => <button key={c.id} disabled={!!busy} onClick={() => send(c)} className="w-full text-left flex items-center gap-2 px-3 py-2 hover:bg-slate-50 border-b border-slate-50">
           {c.kind === "group" ? <GroupAvatar src={c.identity_avatar} name={convName(c)} members={(c as any).meta?.members} size={32} /> : <Avatar src={c.identity_avatar} name={c.display_name || "?"} size={32} />}
           <div className="flex-1 min-w-0"><div className="font-medium truncate flex items-center gap-1"><ChannelIcon type={c.channel_type} size={12} />{c.kind === "group" && <span className="group-badge">NHÓM</span>}{convName(c)}</div><div className="text-xs text-slate-400 truncate">{c.person_phone || c.last_message_text || ""}</div></div>
           <span className="text-xs text-blue-600">{busy === c.id ? "Đang gửi…" : "Gửi"}</span>
         </button>)}
-        {list.length === 0 && <div className="p-6 text-center text-slate-400 text-sm">Không có hội thoại phù hợp</div>}
+        {list.length === 0 && !showDuet && <div className="p-6 text-center text-slate-400 text-sm">Không có hội thoại phù hợp</div>}
       </div>
     </div>
   </div>;

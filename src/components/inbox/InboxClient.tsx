@@ -11,6 +11,9 @@ import { labelTone } from "@/lib/label-tone";
 import { Thread } from "./Thread";
 import { PersonPanel } from "./PersonPanel";
 import { MediaGallery } from "./MediaGallery";
+import { DuetChat } from "./DuetChat";
+import { DuetAvatar } from "./DuetAvatar";
+import { DUET_CONV, DUET_EVENT, DUET_NAME, type DuetState } from "@/lib/duet";
 import { AI_HIDDEN_KEY, type AiPublic } from "@/lib/ai-config";
 
 type QuickFilter = "open" | "closed" | "all" | "unread" | "unanswered" | "important" | "overdue" | "hidden";
@@ -20,7 +23,7 @@ const quick: { k: QuickFilter; l: string }[] = [
   { k: "hidden", l: "Đã xoá/chặn" },
 ];
 
-export function InboxClient({ initial, labels, members, channels, knowledge, ai, isAdmin }: { initial: Conversation[]; labels: Label[]; members: Pick<Member, "id" | "name" | "avatar_url" | "role" | "is_online">[]; channels: Channel[]; knowledge: { id: string; title: string; shortcut?: string | null; content: string }[]; ai?: AiPublic; isAdmin?: boolean }) {
+export function InboxClient({ initial, labels, members, channels, knowledge, ai, isAdmin, duet }: { initial: Conversation[]; labels: Label[]; members: Pick<Member, "id" | "name" | "avatar_url" | "role" | "is_online">[]; channels: Channel[]; knowledge: { id: string; title: string; shortcut?: string | null; content: string }[]; ai?: AiPublic; isAdmin?: boolean; duet?: boolean }) {
   // Trợ lý AI: admin bật trong Cài đặt; từng nhân viên tự ẩn cho mình (chỉ lưu trên trình duyệt này)
   const [aiHidden, setAiHidden] = useState(false);
   useEffect(() => { try { setAiHidden(localStorage.getItem(AI_HIDDEN_KEY) === "1"); } catch {} }, []);
@@ -43,6 +46,17 @@ export function InboxClient({ initial, labels, members, channels, knowledge, ai,
   const [hiddenConvs, setHiddenConvs] = useState<Conversation[] | null>(null);
   const [sel, setSel] = useState<string | null>(initial[0]?.id ?? null);
   const [q, setQ] = useState("");
+  // Claude Duet: ghim đầu danh sách, chỉ chủ shop thấy. Dữ liệu ở bảng riêng nên không đi qua realtime chung → hỏi lại định kỳ.
+  const [duetState, setDuetState] = useState<DuetState | null>(null); const duetBusy = !!duetState?.job;
+  const onDuet = !!duet && sel === DUET_CONV;
+  useEffect(() => {
+    if (!duet) return;
+    const load = () => { if (!document.hidden) supabaseBrowser().rpc("crm_duet_state").then(({ data }) => { if (data) setDuetState(data as DuetState); }); };
+    load(); const t = setInterval(load, duetBusy ? 5_000 : 20_000);
+    window.addEventListener(DUET_EVENT, load); document.addEventListener("visibilitychange", load);
+    return () => { clearInterval(t); window.removeEventListener(DUET_EVENT, load); document.removeEventListener("visibilitychange", load); };
+  }, [duet, duetBusy]);
+  useEffect(() => { try { if (onDuet) window.history.replaceState(null, "", `/inbox?c=${DUET_CONV}`); } catch {} }, [onDuet]);
   const [hi, setHi] = useState(0); // dòng đang chọn bằng phím khi tìm kiếm
   const [qf, setQf] = useState<QuickFilter>("open");
   const [showFilter, setShowFilter] = useState(false);
@@ -119,7 +133,7 @@ export function InboxClient({ initial, labels, members, channels, knowledge, ai,
   useEffect(() => { supabaseBrowser().from("crm_lead_sources").select("is_active").eq("type", "conversation").then(({ data }) => setAutoCreate(!!data?.some((x) => x.is_active))); }, []);
   const toggleAuto = async () => { const n = !autoCreate; setAutoCreate(n); await supabaseBrowser().from("crm_lead_sources").update({ is_active: n }).eq("type", "conversation"); };
   // mở từ thông báo đẩy: /inbox?c=<conversation id>
-  useEffect(() => { try { const c = new URLSearchParams(window.location.search).get("c"); if (c) { setSel(c); setMobileView("thread"); } } catch {} }, []);
+  useEffect(() => { try { const c = new URLSearchParams(window.location.search).get("c"); if (c && (c !== DUET_CONV || duet)) { setSel(c); setMobileView("thread"); } } catch {} }, [duet]);
   useEffect(() => { try { const v = localStorage.getItem("inbox_group"); if (v !== null) setGroup(v === "1"); } catch {} }, []);
   const toggleGroup = () => { setGroup((g) => { try { localStorage.setItem("inbox_group", g ? "0" : "1"); } catch {} return !g; }); };
 
@@ -215,6 +229,13 @@ export function InboxClient({ initial, labels, members, channels, knowledge, ai,
         </div>
         <div className="flex-1 overflow-y-auto">
           {qf === "hidden" && <div className="px-3 py-1.5 text-[11px] text-slate-500 bg-amber-50 border-b border-amber-100">Hội thoại đã xoá hoặc chặn. Mở hội thoại → menu ⋯ để khôi phục / bỏ chặn.</div>}
+          {duet && (!q || DUET_NAME.toLowerCase().includes(q.toLowerCase())) && qf !== "hidden" && <a href={`/inbox?c=${DUET_CONV}`} onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); setSel(DUET_CONV); setMobileView("thread"); }} className={cn("conv-row", onDuet && "sel")}>
+            <DuetAvatar size={42} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2"><div className={cn("truncate text-[14px] leading-5 flex-1", duetState?.unread ? "font-semibold" : "font-medium")}>{DUET_NAME}</div>{duetState?.last && <div className={cn("text-[12px] shrink-0 tabular-nums", duetState.unread ? "text-blue-600 font-medium" : "text-slate-400")}>{ago(duetState.last.at)}</div>}</div>
+              <div className="flex items-center gap-2 mt-0.5"><div className={cn("truncate text-[13px] leading-5 flex-1", duetState?.unread ? "text-slate-700" : "text-slate-500")}>{duetState?.job?.status === "running" ? "Đang làm…" : duetState?.last ? `${duetState.last.role === "user" ? "Anh: " : ""}${duetState.last.body || (duetState.last.files ? "[Ảnh / tệp]" : "")}` : "Nhắn việc cho Duet"}</div>{!!duetState?.unread && <span className="bg-red-500 text-white text-[11px] rounded-full px-1.5 min-w-[18px] text-center tabular-nums">{duetState.unread}</span>}</div>
+            </div>
+          </a>}
           {list.length === 0 && <div className="p-6 text-center text-slate-400 text-sm">{qf === "hidden" && hiddenConvs === null ? "Đang tải…" : "Không có hội thoại"}</div>}
           {groups.map((g, gi) => { const c = g.primary; const types = Array.from(new Set(g.convs.map((x) => x.channel_type))); return (
             <a key={g.key} href={`/inbox?c=${c.id}`} onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; /* Ctrl/⌘+click, chuột giữa → mở tab mới */ e.preventDefault(); setSel(g.key); setMobileView("thread"); }} className={cn("conv-row", (sel === g.key || g.convs.some((x) => x.id === sel)) && "sel", q && gi === hi && "ring-2 ring-inset ring-blue-400")}>
@@ -234,7 +255,8 @@ export function InboxClient({ initial, labels, members, channels, knowledge, ai,
       {/* cột 2: thread */}
       <div className={cn("flex-1 min-w-0 min-h-0 flex-col bg-[#eef1f6]", mobileView === "thread" ? "flex" : "hidden md:flex")}>
         {current && <div className="md:hidden flex items-center gap-2 px-2 py-1.5 bg-white border-b border-slate-200 text-sm"><button className="btn px-2" onClick={() => setMobileView("list")}><ArrowLeft size={16} /></button><div className="font-semibold truncate flex-1">{current.kind === "group" && <span className="mr-1 inline-flex items-center gap-0.5 align-middle group-badge"><Users size={10} />NHÓM</span>}{convName(current)}</div><button className="btn px-2" onClick={() => { setSide("person"); setMobileView("panel"); }}><UserRound size={16} /></button></div>}
-        {current ? <div className="relative flex-1 min-h-0 flex flex-col">
+        {onDuet && <div className="md:hidden flex items-center gap-2 px-2 py-1.5 bg-white border-b border-slate-200 text-sm"><button className="btn px-2" onClick={() => setMobileView("list")} aria-label="Về danh sách"><ArrowLeft size={16} /></button><div className="font-semibold truncate flex-1">{DUET_NAME}</div></div>}
+        {onDuet ? <DuetChat state={duetState} /> : current ? <div className="relative flex-1 min-h-0 flex flex-col">
           {/* bọc div: .btn (CSS ngoài layer) ghi đè "hidden" của Tailwind → trên điện thoại nút này từng đè lên nút ⋯ */}
           <div className="hidden md:block absolute top-3 right-3 z-10"><button className="btn px-2" title={showPanel ? "Ẩn hồ sơ khách (chat rộng hơn)" : "Hiện hồ sơ khách"} onClick={togglePanel}>{showPanel ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}</button></div>
           <Thread key={current.id + ":" + siblings.map((c) => c.id).join(",")} conv={current} siblings={siblings} labels={labels} members={members} knowledge={knowledge} galleryOpen={side === "gallery"} onOpenGallery={toggleGallery} aiSuggest={aiOn && !!ai?.features.suggest} aiAway={!!ai?.enabled} />

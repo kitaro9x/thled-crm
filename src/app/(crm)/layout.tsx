@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { MessageSquare, Target, CheckSquare, Users, BookOpen, ShoppingCart, BarChart3, Settings, Sparkles, Lock } from "lucide-react";
+import { MessageSquare, Target, CheckSquare, Users, BookOpen, ShoppingCart, BarChart3, Settings, Sparkles } from "lucide-react";
 import { supabaseServer } from "@/lib/supabase/server";
 import { Presence } from "@/components/Presence";
 import { NavLink } from "@/components/NavLink";
@@ -25,10 +25,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
   const { data: { user } } = await sb.auth.getUser();
   if (!user) redirect("/login");
   const { data: me } = await sb.from("crm_members").select("name,role,is_active").eq("id", user.id).maybeSingle();
-  // Giao việc cho Claude Duet: chỉ đúng tài khoản chủ shop thấy mục này (không theo vai trò admin)
-  const { data: duetOwner } = await sb.rpc("crm_is_duet_owner");
-  const own = duetOwner === true ? [{ href: "/duet", label: "Duet", icon: Lock }] : [];
-  const navFor = [...own, ...(me?.role === "admin" ? nav : nav.filter((n) => !ADMIN_ONLY.includes(n.href)))];
+  const navFor = me?.role === "admin" ? nav : nav.filter((n) => !ADMIN_ONLY.includes(n.href));
   if (!me || !me.is_active) {
     return (
       <div className="min-h-screen grid place-items-center p-6 text-center">
@@ -57,7 +54,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
       {/* thanh điều hướng đáy cho điện thoại */}
       <nav className="md:hidden shrink-0 bg-slate-900 text-slate-300 flex justify-around border-t border-slate-800 pb-[env(safe-area-inset-bottom)]">
         {/* điện thoại chỉ dùng để chat/chốt: bỏ CDP, Tri thức, Cài đặt (chỉnh trên máy tính) */}
-        {[...own, ...nav].filter((n) => ["/duet", "/inbox", "/assistant", "/leads", "/activities", "/orders"].includes(n.href)).map((n) => <NavLink key={n.href} href={n.href} label={n.label} icon={<n.icon size={18} />} compact />)}
+        {nav.filter((n) => ["/inbox", "/assistant", "/leads", "/activities", "/orders"].includes(n.href)).map((n) => <NavLink key={n.href} href={n.href} label={n.label} icon={<n.icon size={18} />} compact />)}
         <PushToggle compact />
         <ThemeToggle compact />
       </nav>
